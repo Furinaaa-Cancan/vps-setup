@@ -39,6 +39,40 @@ pip3 install 'qrcode[pil]'
 ./setup-vps.sh <你的VPS的IP>
 ```
 
+## 客户端踩坑（Shadowrocket on Mac）
+
+部署完 VPS 后，Mac 端 Shadowrocket（TUN 模式 / fake-ip）会有两个非常隐蔽的坑，独立于 VPS：
+
+### 坑 1：新 VPS IP 第一次连接被劫持
+
+**现象**：SSH 卡在 `Connection timed out during banner exchange`；TCP 握手成功但应用层卡死。
+
+**判断**：`route -n get <VPS_IP>` 看到 `interface: utun*`。
+
+**永久解（推荐）**：在 Shadowrocket 当前配置（如 `default.conf`）的 `[Rule]` 段顶部加一行：
+
+```
+DST-PORT,22,DIRECT
+```
+
+这一条规则适配任何新 VPS IP，不用每换机房就改。
+
+### 坑 2：换 WiFi 后全网瘫痪（死路由）
+
+**现象**：所有网站 ERR_TUNNEL_CONNECTION_FAILED；`ping VPS` 报 `Network is unreachable`；`nc` 报 `Can't assign requested address`。
+
+**根因**：之前用过临时绕过命令 `sudo route -n add -host <VPS_IP> <gateway>`，换 WiFi 后老 gateway 失效，这条静态路由变成死路由，连 Shadowrocket 自身发往 VPS 的代理流量也撞死路由。
+
+**判断信号**：`ifconfig en0` 的 IP 网段 ≠ `route -n get <VPS_IP>` 显示的 gateway 网段。
+
+**修复**：
+
+```bash
+sudo route -n delete -host <VPS_IP>
+```
+
+**预防**：永远不要长期保留手工 `sudo route add`，加完临时路由解决眼前问题后**立刻删掉**，靠 Shadowrocket 规则做永久解（见坑 1）。
+
 ## 完整说明
 
 详见 [`SOP-下次重装直接照做.md`](./SOP-下次重装直接照做.md)：
