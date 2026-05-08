@@ -1,0 +1,397 @@
+\documentclass[11pt,a4paper]{article}
+
+% ============ 中文支持 ============
+\usepackage[UTF8]{ctex}
+
+% ============ 常用宏包 ============
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{array}
+\usepackage{booktabs}
+
+% ============ 超链接样式 ============
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  urlcolor=blue!60!black,
+  citecolor=blue!60!black,
+  pdftitle={VPS 安装与科学上网配置手册},
+  pdfauthor={自用}
+}
+
+% ============ 代码样式 ============
+\definecolor{codebg}{RGB}{245,245,245}
+\definecolor{codecomment}{RGB}{106,153,85}
+\definecolor{codekw}{RGB}{0,102,204}
+\definecolor{codestr}{RGB}{163,21,21}
+
+\lstdefinestyle{shell}{
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\small,
+  commentstyle=\color{codecomment}\itshape,
+  keywordstyle=\color{codekw}\bfseries,
+  stringstyle=\color{codestr},
+  breaklines=true,
+  breakatwhitespace=false,
+  showstringspaces=false,
+  frame=single,
+  rulecolor=\color{black!20},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=8pt,
+  tabsize=2,
+  captionpos=b,
+  language=bash,
+  morekeywords={apt-get,systemctl,ufw,sysctl,timedatectl,fail2ban-client,scp,ssh,curl,bash,sed,fallocate,mkswap,swapon}
+}
+\lstset{style=shell}
+
+% ============ 标题样式 ============
+\titleformat{\section}{\Large\bfseries\color{blue!50!black}}{\thesection}{1em}{}
+\titleformat{\subsection}{\large\bfseries\color{blue!40!black}}{\thesubsection}{1em}{}
+
+% ============ 页眉页脚 ============
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{VPS 安装与科学上网配置手册}
+\fancyhead[R]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ============ 文档信息 ============
+\title{\bfseries VPS 安装与科学上网配置手册\\
+       \large 极络云 VirtFusion + Ubuntu 24.04 + 3x-ui (VLESS+Reality)}
+\author{自用 / 可复用模板}
+\date{\today}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+\tableofcontents
+\newpage
+
+% ====================================================
+\section{适用场景与前置条件}
+
+本手册用于自建科学上网代理服务器，目标是\textbf{下次重装也能直接照做、十分钟内完成}。
+
+\subsection{前置条件}
+\begin{itemize}[leftmargin=*]
+  \item 已购买极络云 VPS（VirtFusion 面板）。
+  \item 本地 Mac \texttt{\textasciitilde/.ssh/} 下有可用私钥（\texttt{id\_ed25519} 或 \texttt{id\_rsa}）。
+  \item 对应的公钥已上传到 VirtFusion 的 SSH 密钥管理（即 \texttt{mac-local} / \texttt{mac-key}）。
+\end{itemize}
+
+\subsection{核对本地 SSH 密钥指纹}
+执行下面命令，对照面板中两个 key 的 fingerprint，确认本地私钥还在：
+\begin{lstlisting}
+ls -la ~/.ssh/
+for f in ~/.ssh/id_*; do
+  [[ "$f" != *.pub ]] && ssh-keygen -lf "$f"
+done
+\end{lstlisting}
+
+% ====================================================
+\section{第一步：在面板创建 VPS}
+
+进入「服务器」$\to$「创建服务器」，按下表填写：
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{p{3.2cm} p{4.5cm} p{6cm}}
+\toprule
+\textbf{字段} & \textbf{填写值} & \textbf{说明} \\
+\midrule
+名称           & \texttt{vps-xx-01}              & 自己识别用，随意 \\
+主机名         & 留空                            & 不影响功能 \\
+时区           & \textbf{Asia/Shanghai (UTC+8)}  & 看日志方便 \\
+操作系统       & \textbf{Ubuntu 24.04 LTS Minimal} & 支持到 2029 年 \\
+交换空间       & \textbf{1 GB}                   & 兜底，不会错 \\
+SSH 密钥       & \textbf{两个都勾}（或确认私钥还在的那个） & 用于免密登录 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+点击「创建」，等待 1\,--\,3 分钟。完成后从面板获取 \textbf{IP 地址}。
+
+% ====================================================
+\section{第二步：上传初始化脚本并执行}
+
+\subsection{从本地上传 \texttt{init.sh}}
+在本地 Mac 终端执行：
+\begin{lstlisting}
+cd /Volumes/Seagate/VPS安装
+scp init.sh root@<你的IP>:/root/
+\end{lstlisting}
+
+\subsection{SSH 登录并执行}
+\begin{lstlisting}
+ssh root@<你的IP>
+bash /root/init.sh
+\end{lstlisting}
+
+脚本将自动完成：系统更新、时区设置、BBR 加速、SSH 加固、UFW 防火墙、
+fail2ban、自动安全更新、3x-ui 面板安装。\textbf{全程无需交互}（除 3x-ui
+安装时会提示设置面板账号密码）。
+
+% ====================================================
+\section{init.sh 完整内容}
+
+\textbf{文件位置}：\texttt{/Volumes/Seagate/VPS安装/init.sh}
+
+\subsection{可调参数（脚本顶部）}
+\begin{center}
+\begin{tabular}{p{3.5cm} p{3cm} p{7cm}}
+\toprule
+\textbf{变量} & \textbf{默认值} & \textbf{说明} \\
+\midrule
+\texttt{SSH\_PORT}     & \texttt{22}    & 改成非默认端口可减少扫描骚扰 \\
+\texttt{TIMEZONE}      & \texttt{Asia/Shanghai} & 时区 \\
+\texttt{SWAP\_SIZE\_MB} & \texttt{0}    & VirtFusion 已给 swap 就保持 0 \\
+\texttt{INSTALL\_3XUI} & \texttt{1}     & 0 表示跳过 3x-ui 安装 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{脚本核心逻辑（已保存到 init.sh）}
+\begin{lstlisting}
+#!/usr/bin/env bash
+# VPS 初始化脚本 - 自用科学上网（Ubuntu 22.04 / 24.04）
+set -euo pipefail
+
+SSH_PORT="${SSH_PORT:-22}"
+TIMEZONE="${TIMEZONE:-Asia/Shanghai}"
+SWAP_SIZE_MB="${SWAP_SIZE_MB:-0}"
+INSTALL_3XUI="${INSTALL_3XUI:-1}"
+
+# 1. 时区 + locale
+timedatectl set-timezone "$TIMEZONE"
+locale-gen en_US.UTF-8 >/dev/null 2>&1 || true
+update-locale LANG=en_US.UTF-8
+
+# 2. 系统更新 + 常用工具
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y && apt-get upgrade -y
+apt-get install -y curl wget vim git htop btop jq unzip \
+  net-tools dnsutils mtr-tiny tcpdump ufw fail2ban \
+  ca-certificates gnupg lsb-release socat cron rsync
+
+# 3. 开启 BBR
+cat >/etc/sysctl.d/99-bbr.conf <<'EOF'
+net.core.default_qdisc=fq
+net.ipv4.tcp_congestion_control=bbr
+net.ipv4.tcp_fastopen=3
+net.ipv4.ip_forward=1
+net.ipv6.conf.all.forwarding=1
+EOF
+sysctl --system >/dev/null
+
+# 4. SSH 加固（禁用密码登录，只允许密钥）
+SSHD=/etc/ssh/sshd_config
+cp -n "$SSHD" "${SSHD}.bak"
+sed -i \
+  -e "s/^#\?Port .*/Port ${SSH_PORT}/" \
+  -e 's/^#\?PasswordAuthentication .*/PasswordAuthentication no/' \
+  -e 's/^#\?PermitRootLogin .*/PermitRootLogin prohibit-password/' \
+  "$SSHD"
+systemctl restart ssh || systemctl restart sshd
+
+# 5. UFW 防火墙
+ufw --force reset >/dev/null
+ufw default deny incoming
+ufw default allow outgoing
+ufw allow "${SSH_PORT}/tcp"
+ufw allow 80/tcp
+ufw allow 443/tcp
+ufw allow 443/udp
+ufw --force enable
+
+# 6. fail2ban
+cat >/etc/fail2ban/jail.local <<EOF
+[DEFAULT]
+bantime  = 1h
+findtime = 10m
+maxretry = 5
+[sshd]
+enabled = true
+port    = ${SSH_PORT}
+EOF
+systemctl enable --now fail2ban
+
+# 7. 自动安全更新
+apt-get install -y unattended-upgrades
+dpkg-reconfigure -f noninteractive unattended-upgrades
+
+# 8. 安装 3x-ui
+if [[ "$INSTALL_3XUI" == "1" ]]; then
+  bash <(curl -Ls https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh)
+fi
+\end{lstlisting}
+
+% ====================================================
+\section{第三步：配置 3x-ui 面板}
+
+\subsection{首次登录}
+脚本运行结束后，输出会包含：
+\begin{itemize}[leftmargin=*]
+  \item 面板访问地址：\texttt{http://<IP>:<随机端口>/<随机路径>/}
+  \item 面板账号 / 密码（安装时设置的）
+\end{itemize}
+
+\textbf{务必把这三项保存到密码管理器}，丢失后只能 SSH 进服务器跑
+\texttt{x-ui settings} 重置。
+
+\subsection{创建 VLESS + Reality 入站}
+登录面板 $\to$「入站列表」$\to$「添加入站」，按下表填写：
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{p{3.5cm} p{9cm}}
+\toprule
+\textbf{字段} & \textbf{填写值} \\
+\midrule
+备注           & \texttt{reality-main} \\
+协议           & \textbf{VLESS} \\
+监听 IP        & 留空（监听全部） \\
+端口           & \textbf{443} \\
+传输方式       & \textbf{tcp} \\
+安全           & \textbf{reality} \\
+uTLS           & \texttt{chrome} \\
+Dest           & \texttt{www.microsoft.com:443}（或 \texttt{www.cloudflare.com:443}） \\
+SNI            & 与 Dest 域名一致，例如 \texttt{www.microsoft.com} \\
+私钥 / 公钥    & 点「获取新证书」按钮自动生成 \\
+Short ID       & 自动生成（保留默认） \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Dest 选择原则}：必须是境外、TLS 1.3、HTTP/2、未被墙的网站。
+推荐：\texttt{www.microsoft.com}、\texttt{www.cloudflare.com}、
+\texttt{www.lovelive-anime.jp}、\texttt{www.tesla.com}。
+
+\subsection{添加客户端}
+在该入站下「添加客户端」：
+\begin{itemize}[leftmargin=*]
+  \item Email / 备注：\texttt{mac} / \texttt{iphone} 等用于区分设备
+  \item UUID：自动生成
+  \item 流量限额：\texttt{0}（不限）
+  \item 到期时间：\texttt{0}（永不）
+\end{itemize}
+
+保存后点客户端右侧的「二维码 / 链接」，得到 \texttt{vless://...} 订阅链接。
+
+% ====================================================
+\section{第四步：客户端导入}
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{p{2.5cm} p{5cm} p{5.5cm}}
+\toprule
+\textbf{平台} & \textbf{推荐客户端} & \textbf{导入方式} \\
+\midrule
+macOS    & Mihomo Party / V2RayU & 复制 vless 链接，从剪贴板导入 \\
+iOS      & Shadowrocket / Streisand & 扫描二维码 \\
+Windows  & v2rayN / Nekoray         & 从剪贴板导入 \\
+Android  & v2rayNG / NekoBox        & 扫码或粘贴链接 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% ====================================================
+\section{常见问题与运维}
+
+\subsection{SSH 进不去了怎么办}
+最常见原因是改了 \texttt{SSH\_PORT} 但忘记带端口。正确连接：
+\begin{lstlisting}
+ssh -p <你设置的端口> root@<IP>
+\end{lstlisting}
+彻底锁死的最后办法：通过 VirtFusion 面板的「VNC / Console」直接登录改回。
+
+\subsection{延迟突然变高 / 节点失效}
+\begin{enumerate}[leftmargin=*]
+  \item 在 \href{https://ping.pe}{ping.pe} 测 IP 是否被墙。
+  \item 已墙：在面板「重装系统」或「更换 IP」（极络云换 IP 可能收费）。
+  \item 未墙但慢：在 3x-ui 加 Hysteria2 入站作为 UDP 备用线路。
+\end{enumerate}
+
+\subsection{备份 3x-ui 配置（重要）}
+3x-ui 所有配置（入站、客户端、UUID、Reality 公私钥、Short ID）全部保存在
+单个 SQLite 文件 \texttt{/etc/x-ui/x-ui.db} 中。\textbf{只要这个文件还在，重装后
+所有客户端订阅链接不变、无需重新分发}。
+
+\subsubsection*{定期备份到本地 Mac}
+在本地终端执行（建议加到 cron 或写成 alias）：
+\begin{lstlisting}
+mkdir -p ~/vps-backup
+scp root@<IP>:/etc/x-ui/x-ui.db \
+    ~/vps-backup/x-ui-$(date +%F).db
+\end{lstlisting}
+
+\subsubsection*{重装后恢复}
+\begin{lstlisting}
+# 1. 把最新备份传回服务器
+scp ~/vps-backup/x-ui-<日期>.db root@<新IP>:/etc/x-ui/x-ui.db
+
+# 2. 重启 3x-ui 加载配置
+ssh root@<新IP> 'systemctl restart x-ui'
+\end{lstlisting}
+完成。所有节点立刻生效，客户端无需任何改动。
+
+\subsection{重装后如何快速恢复}
+\begin{enumerate}[leftmargin=*]
+  \item 面板重装系统（按第 2 节流程）。
+  \item \texttt{scp init.sh root@<新IP>:/root/}。
+  \item \texttt{ssh root@<新IP> 'bash /root/init.sh'}。
+  \item \textbf{若有 \texttt{x-ui.db} 备份}：直接恢复（见上一节），跳过第 5 步。
+  \item 否则进入 3x-ui 重新建立 Reality 入站，更新客户端订阅。
+\end{enumerate}
+有备份约 5 分钟，无备份约 10 分钟。
+
+\subsection{服务器健康检查命令}
+\begin{lstlisting}
+# 看 BBR 是否启用
+sysctl net.ipv4.tcp_congestion_control
+
+# 看防火墙
+ufw status verbose
+
+# 看 fail2ban 拦截情况
+fail2ban-client status sshd
+
+# 看 3x-ui 状态
+systemctl status x-ui
+x-ui status
+
+# 看流量
+btop
+
+# 备份 3x-ui 配置（在本地 Mac 执行）
+scp root@<IP>:/etc/x-ui/x-ui.db ~/vps-backup/x-ui-$(date +%F).db
+\end{lstlisting}
+
+% ====================================================
+\section{安全清单（每次部署后核对）}
+
+\begin{itemize}[leftmargin=*]
+  \item[$\square$] SSH 密码登录已禁用（\texttt{PasswordAuthentication no}）
+  \item[$\square$] root 仅允许密钥登录（\texttt{PermitRootLogin prohibit-password}）
+  \item[$\square$] UFW 已启用，仅开放必要端口
+  \item[$\square$] fail2ban 已运行
+  \item[$\square$] BBR 已启用
+  \item[$\square$] 3x-ui 面板路径已自定义（不是默认 \texttt{/xui}）
+  \item[$\square$] 3x-ui 面板账号密码已存入密码管理器
+  \item[$\square$] vless 订阅链接已存入密码管理器
+  \item[$\square$] \texttt{x-ui.db} 已备份到本地 \texttt{\textasciitilde/vps-backup/}
+\end{itemize}
+
+\vspace{1em}
+\hrule
+\vspace{0.5em}
+\small\textit{本手册可与 \texttt{init.sh} 配合使用，建议同时上传到私有 Git
+仓库（如 GitHub Private Repo）。下次重装时只需 \texttt{git clone} 即可。}
+
+\end{document}
