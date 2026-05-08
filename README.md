@@ -1,77 +1,230 @@
 # VPS 自建科学上网（sing-box 一键部署）
 
 > 私有仓库 · 自用 · Ubuntu 24.04 + sing-box (VLESS+Reality+Vision / Hysteria2)
+> 最近更新：2026-05-09
 
 ## 一句话流程
 
 面板创建 VPS → 拿到 IP → `./setup-vps.sh <IP>` → iPhone 扫二维码 → 完成（约 5 分钟）。
+
+---
+
+## 架构 & 选型
+
+| 层 | 选型 | 理由 |
+|---|---|---|
+| 供应商 | 极络云（VirtFusion 面板）| 现用；速度不满意时直接换机房，不要折腾协议 |
+| 系统 | Ubuntu 24.04 LTS Minimal | LTS 到 2029，资源占用低 |
+| 代理核心 | **sing-box**（拒绝 3x-ui 面板）| 单二进制 + 单 JSON 配置，无 Web 面板暴露 |
+| 主协议 | **VLESS + Reality + xtls-rprx-vision**（TCP 443，伪装 microsoft.com）| 抗 GFW 主动探测最强 |
+| 备协议 | **Hysteria2**（UDP 443，自签证书伪装 bing.com）| 高丢包链路速度更优 |
+| 客户端 | Shadowrocket（iOS / Mac iCloud 同步）| 原生支持上述两种协议 |
+
+**性能上限**：当前 VPS 60 Mbps + 美西 4837/CMI 普通线路。算法已最优 —— 速度不满意请换 BandwagonHost CN2 GIA / 香港 CMI，不要折腾换协议。
+
+---
 
 ## 仓库内容
 
 | 文件 | 说明 |
 |---|---|
 | **`setup-vps.sh`** | 主入口，一键部署脚本（本地编排） |
-| `init.sh` | 系统层初始化（被 setup-vps.sh 调用） |
-| **`SOP-下次重装直接照做.md`** | 完整流程文档 + 踩坑记录 + 命令速查 |
+| `init.sh` | 系统层初始化（被 setup-vps.sh 调用：BBR / UFW / fail2ban / SSH 加固） |
+| **`SOP-下次重装直接照做.md`** | 完整流程文档 + 命令速查 + 详细踩坑记录 |
 | `VPS安装手册.tex` / `.pdf` | 早期 LaTeX 手册（含已弃用的 3x-ui 流程，存档用） |
 | `.gitignore` | 排除敏感文件（凭证 / 配置 / 二维码） |
 
-## 不在仓库里的东西（敏感，需另存密码管理器）
+### 不进仓库的敏感文件（每次部署后生成，导入完即删）
 
-- `凭证*.txt` —— UUID / Reality 公私钥 / Hysteria2 密码
-- `singbox-config.json` —— 服务端实例配置
-- `QR-*.png` —— 节点二维码（PNG 编码了完整链接）
+- `凭证*.txt` —— UUID / Reality 公私钥 / short_id / Hysteria2 密码
+- `singbox-config.json` —— 服务端实例配置（含密钥）
+- `QR-*.png` —— 节点二维码（PNG 编码完整链接）
 
-每次 `setup-vps.sh` 运行后会生成这些文件，**用完导入到 Shadowrocket / 密码管理器后立即删除**。
+每次新装 VPS：UUID / Reality 密钥对 / short_id / Hy2 密码**全部重新生成**，绝不复用旧的。
+
+---
 
 ## 首次拉到新机器后的准备
 
 ```bash
 # 1. clone
-git clone git@github.com:<你的用户名>/vps-setup.git
+git clone git@github.com:Furinaaa-Cancan/vps-setup.git
 cd vps-setup
 
 # 2. 安装本地依赖（仅首次）
 brew install jq
 pip3 install 'qrcode[pil]'
 
-# 3. 跑
+# 3. SSH 密钥（如果没有）
+ssh-keygen -t ed25519 -C "mac-local"
+# 把 ~/.ssh/id_ed25519.pub 内容上传到 VirtFusion 面板「SSH 密钥」
+
+# 4. 跑
 ./setup-vps.sh <你的VPS的IP>
 ```
 
-## 客户端踩坑（Shadowrocket on Mac）
+---
 
-部署完 VPS 后，Mac 端 Shadowrocket（TUN 模式 / fake-ip）会有两个非常隐蔽的坑，独立于 VPS：
+## 客户端踩坑（Shadowrocket on Mac）— 重点
+
+VPS 部署本身很稳，但 Mac 端 Shadowrocket（TUN 模式 + fake-ip）有几个非常隐蔽的坑，独立于 VPS。**装完不读这一节，下次必踩。**
 
 ### 坑 1：新 VPS IP 第一次连接被劫持
 
-**现象**：SSH 卡在 `Connection timed out during banner exchange`；TCP 握手成功但应用层卡死。
+**现象**
+- `ssh root@<VPS_IP>` 卡在 `Connection timed out during banner exchange`
+- 或者 TCP 端口探测通、ping 通，但应用层（TLS / SSH banner）卡死
 
-**判断**：`route -n get <VPS_IP>` 看到 `interface: utun*`。
+**根因**
+Shadowrocket TUN 模式默认接管 default route 到 `utun5`，对未知 IP 返回 fake-ip 段（`198.18.0.0/24`）。新 VPS IP 没在任何规则里 → 被默认接管 → TCP 握手是 Shadowrocket 自己假装应答，应用层数据真正发出去时就卡死。
 
-**永久解（推荐）**：在 Shadowrocket 当前配置（如 `default.conf`）的 `[Rule]` 段顶部加一行：
+**判断**
+```bash
+route -n get <VPS_IP>
+```
+看 `interface:` 字段 —— 是 `utun*` 即被劫持，是 `en0` 才正常。
+
+**永久解（推荐 · 一次配好终身受益）**
+
+打开 Shadowrocket → 配置 → 进入当前使用的 `default.conf`（点击文件名进入编辑） → 找到 `[Rule]` 段 → 在该段**最顶部**插入：
 
 ```
 DST-PORT,22,DIRECT
 ```
 
-这一条规则适配任何新 VPS IP，不用每换机房就改。
+保存 → 关闭代理再打开（让规则生效）。这一条规则覆盖任何新 VPS IP，不用每换机房就改。
 
-### 坑 2：换 WiFi 后全网瘫痪（死路由）
+**临时绕过（不得已用，⚠️ 用完必须删）**
 
-**现象**：所有网站 ERR_TUNNEL_CONNECTION_FAILED；`ping VPS` 报 `Network is unreachable`；`nc` 报 `Can't assign requested address`。
+```bash
+sudo route -n add -host <VPS_IP> $(ipconfig getoption en0 router)
+```
 
-**根因**：之前用过临时绕过命令 `sudo route -n add -host <VPS_IP> <gateway>`，换 WiFi 后老 gateway 失效，这条静态路由变成死路由，连 Shadowrocket 自身发往 VPS 的代理流量也撞死路由。
-
-**判断信号**：`ifconfig en0` 的 IP 网段 ≠ `route -n get <VPS_IP>` 显示的 gateway 网段。
-
-**修复**：
+⚠️ **这条命令是定时炸弹**，详见坑 2。永久规则到位后立刻删：
 
 ```bash
 sudo route -n delete -host <VPS_IP>
 ```
 
-**预防**：永远不要长期保留手工 `sudo route add`，加完临时路由解决眼前问题后**立刻删掉**，靠 Shadowrocket 规则做永久解（见坑 1）。
+---
+
+### 坑 2：换 WiFi 后全网瘫痪（死路由）
+
+**现象**
+- 浏览器所有网站打不开，错误是 `ERR_TUNNEL_CONNECTION_FAILED`
+- `ping VPS` 报 `Network is unreachable`
+- `nc -zv VPS 443` 报 `Can't assign requested address`
+- `ssh VPS` 报 `Can't assign requested address`
+
+**根因**
+之前用过坑 1 的临时绕过命令 `sudo route add -host <VPS_IP> <gateway>`，把 VPS IP 静态指向了**当时那个 WiFi 的网关**（如 `192.168.5.1`）。换 WiFi 后 Mac 进了新网段（如 `10.42.0.0/16`），老网关 `192.168.5.1` 不可达，但静态路由还在。
+
+后果：Shadowrocket 通过 TUN 接收到代理流量后，自己也要发 TCP 到 `<VPS_IP>:443` —— 也撞上这条死路由 → **整个代理瘫痪**（不只是 SSH）。
+
+**判断信号（一眼识别）**
+
+```bash
+ifconfig en0 | grep "inet "    # 看本机网段
+route -n get <VPS_IP>          # 看 gateway
+```
+
+两者**网段不一致** = 死路由。
+
+**修复**
+
+```bash
+sudo route -n delete -host <VPS_IP>
+```
+
+删完立刻全网恢复。坑 1 的永久规则继续工作，不影响。
+
+**预防原则**
+临时 `sudo route add` 用完即清，永远不要长期保留手工静态路由。永久解决靠 Shadowrocket 规则。
+
+---
+
+### 坑 3：Shadowrocket 显示节点超时但实际能用
+
+**现象**
+节点列表里 VPS 节点旁边显示"超时"或异常高延迟，但实际刷网页 / 跑 Claude Code 完全正常。
+
+**根因**
+延迟测试是对一个测试 URL 发 HTTP HEAD 请求，默认 URL 可能：
+- 在该节点线路上抖动 / 解析慢
+- 被中间设备干扰 SNI / TLS 探测
+
+但你日常的真实业务流量走别的域名，不受影响。
+
+**判断**
+浏览器实际访问 google / github 流畅 = 节点是好的，超时数字是噪音。
+
+**优化（可选）**
+Shadowrocket → 设置 → 测试 URL，改成：
+
+```
+http://cp.cloudflare.com/generate_204
+```
+
+或
+
+```
+http://www.google.com/generate_204
+```
+
+204 端点全球部署最稳，测出来更贴近真实体感。
+
+**核心心态**
+这个延迟数字反映"对某个特定 URL 的全链路时间"，不等于实际带宽和体感。真要看性能跑 `iperf3` 或 fast.com，不要盯着列表数字焦虑。
+
+---
+
+## 运维命令速查
+
+```bash
+# 服务状态
+ssh root@<VPS_IP> 'systemctl status sing-box'
+
+# 实时日志
+ssh root@<VPS_IP> 'journalctl -u sing-box -f'
+
+# 重启 sing-box
+ssh root@<VPS_IP> 'systemctl restart sing-box'
+
+# 校验配置（改动后必跑）
+ssh root@<VPS_IP> 'sing-box check -c /etc/sing-box/config.json'
+
+# 查端口监听
+ssh root@<VPS_IP> 'ss -tlnp | grep 443; ss -ulnp | grep 443'
+
+# 查 fail2ban 拦截
+ssh root@<VPS_IP> 'fail2ban-client status sshd'
+
+# 备份配置（每月一次）
+scp root@<VPS_IP>:/etc/sing-box/config.json ~/vps-backup/singbox-$(date +%F).json
+```
+
+---
+
+## 故障排查决策树
+
+打不开网页时按这个顺序查：
+
+1. **`route -n get <VPS_IP>`** 看 interface
+   - `utun*` → 坑 1（劫持），加 Shadowrocket 规则或临时 sudo route
+   - `en0` 但 gateway 不在本机网段 → 坑 2（死路由），`sudo route delete`
+   - `en0` 且 gateway 正常 → 进下一步
+
+2. **`ping <VPS_IP>`** 看是否通
+   - 不通 → VPS 宕了 / 被封 IP，去面板看
+   - 通 → 进下一步
+
+3. **`ssh root@<VPS_IP> 'systemctl status sing-box'`**
+   - 服务挂了 → `systemctl restart sing-box`，看 journalctl
+   - 服务正常 → 切换协议（VLESS↔Hy2）排除单协议问题
+
+4. **节点显示超时但实际能用** → 坑 3，正常现象不用管
+
+---
 
 ## 完整说明
 
@@ -81,3 +234,16 @@ sudo route -n delete -host <VPS_IP>
 - §4 踩过的坑（避坑速查）
 - §5 运维命令
 - §7 一键脚本 = 这些命令的合并
+
+---
+
+## 何时换供应商（不是何时换协议）
+
+出现以下情况之一 → 换机房（推荐 BandwagonHost CN2 GIA / 香港 CMI），**不要**换协议：
+
+- 晚高峰长期跑不到 30 Mbps（当前 60 Mbps 上限）
+- 看 4K YouTube 频繁缓冲
+- 游戏 / 视频会议延迟 > 200ms 且不稳定
+- VPS IP 被墙（`ping` 不通且面板里 VPS 状态正常）
+
+协议层（VLESS Reality + Hy2）已经是 2026 年抗审查的最优解，瓶颈一定在线路和带宽。
