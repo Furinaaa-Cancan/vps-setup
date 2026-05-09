@@ -664,17 +664,6 @@ ssh root@<VPS_IP> 'sing-box check -c /etc/sing-box/config.json && systemctl rest
 - ❌ 把 sing-box 端口暴露在 80 上做"伪装" —— 80 反而更容易被探测，Reality + 443 已经是最优解
 - ❌ 长期保留临时 `sudo route add -host` —— 换 WiFi 必炸（详见[坑 2](#坑-2换-wifi-后全网瘫痪死路由)）
 
-## 完整说明
-
-详见 [`SOP-下次重装直接照做.md`](./SOP-下次重装直接照做.md)：
-- §0 方案总览（选型理由）
-- §2 重装流程（手动版本）
-- §4 踩过的坑（避坑速查）
-- §5 运维命令
-- §7 一键脚本 = 这些命令的合并
-
----
-
 ## FAQ
 
 ### Q1：脚本中途失败了怎么办？
