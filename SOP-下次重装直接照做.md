@@ -173,6 +173,41 @@ ssh -fN -L <端口>:127.0.0.1:<端口> root@<IP>
 **结论**：自用单人场景，纯 sing-box CLI 比 3x-ui 简单太多。**面板适合多人/分销，自用不需要**。
 本次已弃用 3x-ui，全程命令行。
 
+### 坑 5 · 换 WiFi 后死路由全网瘫痪（2026-05-09 实战）
+
+**现象**：所有网页 ERR_TUNNEL_CONNECTION_FAILED；`ping VPS` 报 `Network is unreachable`；`nc/ssh VPS` 报 `Can't assign requested address`。
+
+**根因**：`setup-vps.sh` 部署时加的临时路由 `sudo route add -host <VPS_IP> <旧网关>` **脚本结束未清**。换 WiFi 后旧网关失效，这条静态路由变成死路由 —— 不只是 SSH，**Shadowrocket 通过 TUN 发往 VPS:443 的代理流量也撞死路由**，整个代理瘫痪。
+
+**判断信号**（一眼识别）：
+```bash
+ifconfig en0 | grep "inet "    # 看本机网段（如 10.42.x.x）
+route -n get <VPS_IP>          # 看 gateway（如 192.168.5.1）
+```
+两者**不在同一网段** = 死路由。
+
+**修复**：
+```bash
+sudo route -n delete -host <VPS_IP>
+```
+
+**已修复（2026-05-10）**：`setup-vps.sh` 第 1 步加了 `trap cleanup_route EXIT`，无论成败都自动清掉临时路由，永久规则（Shadowrocket `DST-PORT,22,DIRECT`）兜底。
+
+### 坑 6 · Shadowrocket 节点延迟显示超时但实际能用
+
+**现象**：节点列表里某节点显示"超时"或异常高延迟，但浏览器实际访问完全流畅。
+
+**根因**：默认延迟测试是对一个固定 URL 发 HTTP HEAD，该 URL 在某节点线路上抖动 / SNI 被探测干扰；但你日常业务流量走别的域名，不受影响。
+
+**判断**：实际访问 google/github 流畅 = 节点是好的，超时数字是噪音。
+
+**优化（可选）**：Shadowrocket → 设置 → 测试 URL 改为：
+```
+http://cp.cloudflare.com/generate_204
+```
+
+**心态**：不要被列表数字焦虑，盯实际体感。
+
 ---
 
 ## 5. 运维命令速查

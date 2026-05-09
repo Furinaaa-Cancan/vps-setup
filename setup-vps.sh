@@ -25,16 +25,28 @@ python3 -c "import qrcode" 2>/dev/null || { echo "❌ 缺 qrcode: pip3 install q
 [[ -f "$DIR/init.sh" ]] || { echo "❌ 找不到 $DIR/init.sh"; exit 1; }
 
 # ============ 1. 临时路由（绕开 Shadowrocket）============
+# 仅本次部署期间生效，脚本退出（成功/失败/中断）时自动清理。
+# 永久解靠 Shadowrocket 规则：[Rule] 段顶部 `DST-PORT,22,DIRECT`。
 echo ""
 echo "==> [1/6] 加临时路由（如有 sudo 提示请输密码）"
+ROUTE_ADDED=0
 GW=$(ipconfig getoption en0 router 2>/dev/null || true)
 if [[ -z "$GW" ]]; then
   echo "⚠️  en0 网关未取到，跳过路由（可能不在 Wi-Fi/有线网络）"
 else
   sudo route -n delete -host "$IP" 2>/dev/null || true
   sudo route -n add -host "$IP" "$GW"
-  echo "    路由: $IP → $GW (en0)"
+  ROUTE_ADDED=1
+  echo "    路由: $IP → $GW (en0)（脚本退出时会自动清理）"
 fi
+
+cleanup_route() {
+  if [[ "$ROUTE_ADDED" == "1" ]]; then
+    sudo route -n delete -host "$IP" 2>/dev/null || true
+    echo "    🧹 临时路由已清理（避免换 WiFi 后变死路由 → 全网瘫痪）"
+  fi
+}
+trap cleanup_route EXIT
 
 # ============ 2. 系统初始化 ============
 echo ""
