@@ -720,7 +720,11 @@ ssh root@<VPS_IP> 'apt-get update && apt-get install --only-upgrade -y sing-box 
 
 ### Q5：能不能加 IPv6 入站？
 
-VPS 给的 `IPv6` 字段是 `-`（极络云没分配），所以暂时不能。换支持 IPv6 的机房后，`config.json` 把 `"listen": "::"` 改成 `"listen": "::"` 已经支持双栈（`::` = 监听全部 v4 + v6），不用再改。
+当前极络云没分配 IPv6（面板里 `IPv6` 字段是 `-`），所以服务端无 v6 地址可监听。
+
+**好消息**：`config.json` 里所有 inbound 都已经写成 `"listen": "::"`（双栈监听，`::` 同时绑定 IPv4 + IPv6）。换到有 IPv6 的机房后**配置完全不用改**，sing-box 会自动接受 v6 入站连接。
+
+唯一要做的是：客户端订阅链接里的 IP 部分换成 v6 地址（写法 `vless://...@[2001:db8::1]:443?...`，IPv6 要用方括号包起来）。
 
 ### Q6：分流？让国内网站走直连，国外走代理？
 
