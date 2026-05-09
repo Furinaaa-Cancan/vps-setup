@@ -428,49 +428,167 @@ http://www.google.com/generate_204
 
 ## 运维命令速查
 
-```bash
-# 服务状态
-ssh root@<VPS_IP> 'systemctl status sing-box'
+### 状态查看
 
-# 实时日志
+```bash
+# 服务状态（最常用）
+ssh root@<VPS_IP> 'systemctl status sing-box --no-pager | head -15'
+
+# 实时日志（看连接 / 握手错误）
 ssh root@<VPS_IP> 'journalctl -u sing-box -f'
 
-# 重启 sing-box
+# 最近 100 行日志（不实时）
+ssh root@<VPS_IP> 'journalctl -u sing-box -n 100 --no-pager'
+
+# 端口监听确认
+ssh root@<VPS_IP> 'ss -tlnp | grep :443; ss -ulnp | grep :443'
+
+# 当前活跃连接数
+ssh root@<VPS_IP> 'ss -tn state established | wc -l'
+
+# 流量统计（自上次重启）
+ssh root@<VPS_IP> 'ip -s link show eth0 | grep -A1 "RX:\|TX:"'
+```
+
+### 控制 sing-box
+
+```bash
+# 重启
 ssh root@<VPS_IP> 'systemctl restart sing-box'
 
-# 校验配置（改动后必跑）
+# 校验配置（改动后必跑！否则启动失败）
 ssh root@<VPS_IP> 'sing-box check -c /etc/sing-box/config.json'
 
-# 查端口监听
-ssh root@<VPS_IP> 'ss -tlnp | grep 443; ss -ulnp | grep 443'
+# 启停
+ssh root@<VPS_IP> 'systemctl stop sing-box'
+ssh root@<VPS_IP> 'systemctl start sing-box'
 
-# 查 fail2ban 拦截
+# 查询版本
+ssh root@<VPS_IP> 'sing-box version'
+
+# 升级到最新版
+ssh root@<VPS_IP> 'apt-get update && apt-get install --only-upgrade -y sing-box && systemctl restart sing-box'
+```
+
+### 安全运维
+
+```bash
+# fail2ban 状态（看封禁了多少 IP）
 ssh root@<VPS_IP> 'fail2ban-client status sshd'
 
-# 备份配置（每月一次）
+# 解封某个被误封的 IP
+ssh root@<VPS_IP> 'fail2ban-client set sshd unbanip <IP>'
+
+# 看 SSH 登录历史（仅成功）
+ssh root@<VPS_IP> 'last -n 20'
+
+# 看 SSH 失败尝试（暴破）
+ssh root@<VPS_IP> 'lastb -n 20'
+
+# UFW 规则
+ssh root@<VPS_IP> 'ufw status numbered'
+```
+
+### 性能 & 资源
+
+```bash
+# 实时资源监控
+ssh root@<VPS_IP> 'btop'
+
+# CPU / 内存 / 磁盘快照
+ssh root@<VPS_IP> 'free -h; df -h; uptime'
+
+# 内核拥塞算法（应该是 bbr）
+ssh root@<VPS_IP> 'sysctl net.ipv4.tcp_congestion_control'
+
+# 测 VPS 出口速度（需要 iperf3 服务器）
+ssh root@<VPS_IP> 'apt install -y iperf3 && iperf3 -c speedtest.serverius.net -p 5002'
+```
+
+### 备份 & 数据
+
+```bash
+# 拉回 sing-box 配置
 scp root@<VPS_IP>:/etc/sing-box/config.json ~/vps-backup/singbox-$(date +%F).json
+
+# 拉回完整 /etc/sing-box（含证书）
+rsync -avz root@<VPS_IP>:/etc/sing-box/ ~/vps-backup/sing-box-$(date +%F)/
+
+# 推回配置（修改后）
+scp ~/vps-backup/singbox-modified.json root@<VPS_IP>:/etc/sing-box/config.json
+ssh root@<VPS_IP> 'sing-box check -c /etc/sing-box/config.json && systemctl restart sing-box'
 ```
 
 ---
 
 ## 故障排查决策树
 
-打不开网页时按这个顺序查：
+**症状：浏览器打不开网页 / Claude Code 失败 / 任何代理流量异常**
 
-1. **`route -n get <VPS_IP>`** 看 interface
-   - `utun*` → 坑 1（劫持），加 Shadowrocket 规则或临时 sudo route
-   - `en0` 但 gateway 不在本机网段 → 坑 2（死路由），`sudo route delete`
-   - `en0` 且 gateway 正常 → 进下一步
+按以下顺序排查，每一步都有明确的判断信号：
 
-2. **`ping <VPS_IP>`** 看是否通
-   - 不通 → VPS 宕了 / 被封 IP，去面板看
-   - 通 → 进下一步
+### Step 1：客户端 Mac 路由层
 
-3. **`ssh root@<VPS_IP> 'systemctl status sing-box'`**
-   - 服务挂了 → `systemctl restart sing-box`，看 journalctl
-   - 服务正常 → 切换协议（VLESS↔Hy2）排除单协议问题
+```bash
+ifconfig en0 | grep "inet "    # 记下当前网段
+route -n get <VPS_IP>          # 看 interface 和 gateway
+```
 
-4. **节点显示超时但实际能用** → 坑 3，正常现象不用管
+| 判断 | 含义 | 处理 |
+|---|---|---|
+| `interface: utun*` | [坑 1：fake-ip 劫持](#坑-1新-vps-ip-第一次连接被劫持) | 检查 Shadowrocket 是否有 `DST-PORT,22,DIRECT` 规则 |
+| `interface: en0`，但 gateway 网段 ≠ 本机 en0 网段 | [坑 2：死路由](#坑-2换-wifi-后全网瘫痪死路由) | `sudo route -n delete -host <VPS_IP>` |
+| `interface: en0`，gateway 在同一网段 | 路由正常 | 进 Step 2 |
+
+### Step 2：VPS 网络可达性
+
+```bash
+ping -c 3 <VPS_IP>
+nc -zv <VPS_IP> 443
+```
+
+| 判断 | 含义 | 处理 |
+|---|---|---|
+| 全部超时 | VPS 宕了 / IP 被墙 | 登 VirtFusion 面板看 VPS 状态；如状态正常 → IP 被封，重装 / 换 IP |
+| ping 通但 nc 443 不通 | VPS 在线但 sing-box 没监听 | 进 Step 3 |
+| 都通 | 网络层 OK | 进 Step 3 |
+
+### Step 3：服务端 sing-box 状态
+
+```bash
+ssh root@<VPS_IP> 'systemctl is-active sing-box; ss -tlnp | grep :443; ss -ulnp | grep :443'
+```
+
+| 判断 | 含义 | 处理 |
+|---|---|---|
+| `inactive` / `failed` | 服务挂了 | `journalctl -u sing-box -n 50` 看错误，多半配置错了 |
+| `active` 但 443 没监听 | 启动了但端口没起来 | 看日志，常见是证书路径错或端口被占 |
+| `active` + 两个 443 都在监听 | 服务端 OK | 进 Step 4 |
+
+### Step 4：协议层验证
+
+切换 Shadowrocket 节点：`VPS-Reality` ↔ `VPS-Hy2`，看是哪个协议挂了。
+
+| 判断 | 含义 | 处理 |
+|---|---|---|
+| 仅 VLESS-Reality 挂 | Reality 握手 / SNI 问题 | 看 sing-box 日志找 reality handshake 错误 |
+| 仅 Hysteria2 挂 | UDP 被中间网络 QoS / 证书错 | 检查自签证书路径，或暂用 VLESS |
+| 都挂 | 客户端订阅链接错或密钥不匹配 | 重新扫码导入 |
+| 都通但慢 | 进 Step 5 |
+
+### Step 5：性能层（连接通但速度差）
+
+```bash
+mtr -r -c 10 <VPS_IP>          # 看哪一跳掉包
+ssh root@<VPS_IP> 'btop'        # VPS 自身负载
+fast.com 在浏览器测速           # 实际带宽
+```
+
+参考[何时换供应商](#何时换供应商不是何时换协议)的症状对照表。
+
+### Step 6：节点显示超时但实际能用
+
+不是真正的故障，是测试 URL 噪音 → [坑 3](#坑-3shadowrocket-显示节点超时但实际能用)。**不用管。**
 
 ---
 
