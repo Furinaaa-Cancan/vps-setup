@@ -129,6 +129,10 @@ echo "SSH 端口        : ${SSH_PORT}"
 echo "时区            : $(timedatectl show -p Timezone --value)"
 echo "BBR             : $(sysctl -n net.ipv4.tcp_congestion_control)"
 echo "防火墙          : $(ufw status | head -1)"
-echo "下一步          : 浏览器访问 3x-ui 面板（看上面安装时给的端口和路径）"
-echo "                 在面板里建 VLESS+Reality 入站，dest 用 www.microsoft.com:443"
+if [[ "$INSTALL_3XUI" == "1" ]]; then
+  echo "下一步          : 浏览器访问 3x-ui 面板（看上面安装时给的端口和路径）"
+  echo "                 在面板里建 VLESS+Reality 入站，dest 用 www.microsoft.com:443"
+else
+  echo "下一步          : 在 setup-vps.sh 中继续部署 sing-box（已禁用 3x-ui）"
+fi
 echo "============================================="
