@@ -41,11 +41,11 @@ iPhone Shadowrocket 扫码 → 完成。
 - [x] 本地 Mac 生成 SSH 密钥 `~/.ssh/id_ed25519`
 - [x] 公钥上传到 VirtFusion「SSH 密钥」管理（`mac-local` / `mac-key`）
 - [x] Shadowrocket 安装并购买（iOS + Mac）
-- [ ] **Shadowrocket 永久规则添加**（避免新 VPS IP 被代理劫持）：
+- [x] **Shadowrocket 永久规则添加**（2026-05-09 完成验证）：在 `default.conf` 的 `[Rule]` 段顶部加：
   ```
   DST-PORT,22,DIRECT
-  IP-CIDR,66.6.56.0/24,DIRECT          # 极络云 IP 段大致范围
   ```
+  单条规则就够用，覆盖任何新 VPS IP，不需要 IP-CIDR。
 
 ---
 
@@ -312,12 +312,16 @@ for name, url in URLs.items():
 
 ## 8. 待办（长期优化）
 
-- [ ] **加 Shadowrocket 永久规则**（DST-PORT 22 DIRECT + 极络云 IP 段 DIRECT）
-- [ ] **把 init.sh 推到私有 GitHub Gist**，下次 `curl | bash` 一行执行
-- [ ] **写一个 `setup-vps.sh` 一键脚本**，把第 7 节所有步骤合并
+### 已完成
+- [x] **Shadowrocket 永久规则**：`DST-PORT,22,DIRECT`（2026-05-09 验证）
+- [x] **写 `setup-vps.sh` 一键脚本**：第 7 节所有步骤已合并（2026-05-08）
+- [x] **推到私有 GitHub 仓库**：https://github.com/Furinaaa-Cancan/vps-setup（2026-05-08）
+- [x] **修死路由隐患**：setup-vps.sh 加 `trap EXIT` 自动清理临时路由（2026-05-10）
+
+### 持续维护
+- [ ] **每月备份** `/etc/sing-box/config.json` 到本地 `~/vps-backup/`（详见 README §备份与密钥轮换）
+- [ ] **每年轮换**所有密钥（直接重跑 `./setup-vps.sh <同一个IP>` 即可）
 - [ ] **观察 1-2 周**，如果速度长期不满意 → 换香港 CMI / BandwagonHost CN2 GIA
-- [ ] **每月备份** `/etc/sing-box/config.json` 到本地 `~/vps-backup/`
-- [ ] **每年轮换**所有密钥（UUID / Reality keypair / Hy2 密码）
 
 ---
 
