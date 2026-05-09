@@ -557,6 +557,82 @@ ssh root@<VPS_IP> 'sing-box check -c /etc/sing-box/config.json && systemctl rest
 
 ---
 
+## FAQ
+
+### Q1：脚本中途失败了怎么办？
+
+`setup-vps.sh` 用 `set -euo pipefail`，任何一步失败都会立刻退出并打印行号。常见失败原因和处理：
+
+| 失败位置 | 可能原因 | 处理 |
+|---|---|---|
+| `[1/6]` 加临时路由 | 没在 Wi-Fi/有线网络（en0 没 IP）| 联网后重跑 |
+| `[2/6]` 上传 init.sh | SSH 不通 / 公钥没上传到面板 | 检查面板"SSH 密钥"设置 |
+| `[2/6]` init.sh 报错 | apt 镜像源问题 / 系统不是 24.04 | 看输出，多半要换镜像或重建机器 |
+| `[3/6]` sing-box 装不上 | sagernet 仓库网络抖动 | 重跑一次（脚本幂等） |
+| `[4/6]` 拉回 config 失败 | 远端 sing-box 没启动 | `ssh root@<IP> 'systemctl status sing-box'` |
+| `[5/6]` qrcode 报错 | 本地 python qrcode 没装 | `pip3 install 'qrcode[pil]'` 后重跑 |
+
+**幂等性**：脚本设计为可以重复跑同一个 IP，每次都会重新生成密钥并覆盖。所以失败后**直接重跑**即可，不用做"清理"。
+
+### Q2：能不能给同一台 VPS 加多个用户？
+
+可以，但**单人自用没必要**。在 `config.json` 的 `users` 数组里加多个 UUID/密码即可：
+
+```json
+"users": [
+  {"uuid": "uuid-A", "flow": "xtls-rprx-vision"},
+  {"uuid": "uuid-B", "flow": "xtls-rprx-vision"}
+]
+```
+
+但这会让你失去"密钥即设备"的简单审计模型，且为了防滥用还得做流量统计 → 工程量爆炸 → **想给家人用就直接给同一个 UUID，不要分多账号**。
+
+### Q3：可以换一个域名做伪装吗（不用 microsoft.com）？
+
+可以，改 `config.json` 里的：
+
+```json
+"server_name": "你的目标域名",
+"handshake": {"server": "你的目标域名", "server_port": 443}
+```
+
+但要满足：
+- 该域名必须支持 TLS 1.3 + X25519 + GFW 不会拦截访问它
+- 在你 VPS 的机房网络下访问该域名延迟低（建议 < 50ms）
+- 客户端的 SNI 要同步改
+
+实测 `microsoft.com` / `bing.com` / `azure.com` 都好用。选最像"日常无害大站"的就行。
+
+### Q4：sing-box 升级怎么做？
+
+```bash
+ssh root@<VPS_IP> 'apt-get update && apt-get install --only-upgrade -y sing-box && sing-box check -c /etc/sing-box/config.json && systemctl restart sing-box'
+```
+
+升级前先 `scp` 拉一份配置备份。sing-box 配置有时会在主版本号变化时不兼容（例如 1.x → 2.x），届时需要看 changelog 调整。
+
+### Q5：能不能加 IPv6 入站？
+
+VPS 给的 `IPv6` 字段是 `-`（极络云没分配），所以暂时不能。换支持 IPv6 的机房后，`config.json` 把 `"listen": "::"` 改成 `"listen": "::"` 已经支持双栈（`::` = 监听全部 v4 + v6），不用再改。
+
+### Q6：分流？让国内网站走直连，国外走代理？
+
+Shadowrocket 默认配置里已经有了 `GeoIP, CN, DIRECT`、`Final, PROXY` 这种规则，国内 IP 走直连，其他全走代理。**不用动**。如果你想精细化（比如指定某些 SaaS 走代理、某些游戏走直连），编辑 `default.conf` 的 `[Rule]` 段，规则越靠上优先级越高。
+
+### Q7：突然某天速度变得很慢，怎么排查？
+
+按这个顺序：
+
+1. **VPS 自身负载**：`ssh root@<VPS_IP> 'btop'` —— CPU/内存爆了？看是不是被 DDoS
+2. **VPS 出口带宽**：`ssh root@<VPS_IP> 'iperf3 -c speedtest.serverius.net -p 5002'`，对比 60Mbps 上限
+3. **Mac 到 VPS 的路径**：`mtr <VPS_IP>` —— 看是不是某一跳掉包
+4. **协议层**：切到另一个协议试试（VLESS↔Hy2），如果切完正常 = 单协议被 QoS
+5. **以上都正常但还是慢** = 国内出口 / 机房线路抖动，等几小时或换机房
+
+### Q8：节点列表显示"超时"但实际能用，要管吗？
+
+不用管，是 Shadowrocket 测试 URL 噪音，详见[坑 3](#坑-3shadowrocket-显示节点超时但实际能用)。
+
 ## 何时换供应商（不是何时换协议）
 
 出现以下情况之一 → 换机房（推荐 BandwagonHost CN2 GIA / 香港 CMI），**不要**换协议：
