@@ -113,22 +113,74 @@
 
 ## 首次拉到新机器后的准备
 
+只在**新 Mac 第一次使用本仓库**时做，做完之后所有 VPS 部署都靠 `./setup-vps.sh` 一条命令。
+
+### 1. Clone 仓库
+
 ```bash
-# 1. clone
+# 用 SSH 协议（推荐，免密码）
 git clone git@github.com:Furinaaa-Cancan/vps-setup.git
 cd vps-setup
 
-# 2. 安装本地依赖（仅首次）
+# 或者用 HTTPS（每次 push 要输 token）
+git clone https://github.com/Furinaaa-Cancan/vps-setup.git
+```
+
+### 2. 安装本地依赖
+
+```bash
+# Homebrew（如果没有先装）
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+
+# jq —— 解析脚本内 JSON
 brew install jq
+
+# python3 + qrcode —— 生成二维码 PNG
+# macOS 自带 python3，直接装库
 pip3 install 'qrcode[pil]'
 
-# 3. SSH 密钥（如果没有）
-ssh-keygen -t ed25519 -C "mac-local"
-# 把 ~/.ssh/id_ed25519.pub 内容上传到 VirtFusion 面板「SSH 密钥」
-
-# 4. 跑
-./setup-vps.sh <你的VPS的IP>
+# 验证
+jq --version           # 应输出版本号
+python3 -c "import qrcode; print(qrcode.__version__)"
 ```
+
+### 3. SSH 密钥（如果没有 / 想换新的）
+
+```bash
+# 生成 ed25519 密钥对（比 RSA 更短更安全）
+ssh-keygen -t ed25519 -C "mac-local-$(date +%Y%m%d)"
+# 一路回车（不设 passphrase 方便脚本免交互；如果你装了 ssh-agent 想加密码也可以）
+
+# 看公钥
+cat ~/.ssh/id_ed25519.pub
+```
+
+把公钥内容（`ssh-ed25519 AAAA... mac-local`）粘到 **VirtFusion 面板 → SSH 密钥管理 → 添加密钥**。命名建议 `mac-local-<日期>`，方便日后审计。
+
+### 4. Shadowrocket 永久规则（一次配好，所有未来 VPS 都受益）
+
+打开 Shadowrocket → 配置标签 → 点击当前 `default.conf`（点文件名进入编辑器）→ 找到 `[Rule]` 段 → **在该段最顶部**插入：
+
+```
+DST-PORT,22,DIRECT
+```
+
+保存返回 → 关闭代理再打开。这一条规则让所有 SSH（22 端口）流量绕开 Shadowrocket TUN，避免[新 VPS IP 被劫持](#坑-1新-vps-ip-第一次连接被劫持)。
+
+### 5. 验证准备就绪
+
+```bash
+# 仓库 OK？
+ls -la setup-vps.sh init.sh   # 都应该存在
+
+# SSH 密钥 OK？
+ls -la ~/.ssh/id_ed25519      # 应该存在
+
+# 依赖 OK？
+command -v jq && python3 -c "import qrcode" && echo "✅ 准备就绪"
+```
+
+输出 `✅ 准备就绪` 就可以跑 `setup-vps.sh` 了。
 
 ---
 
