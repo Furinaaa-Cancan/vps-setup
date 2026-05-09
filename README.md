@@ -184,6 +184,135 @@ command -v jq && python3 -c "import qrcode" && echo "✅ 准备就绪"
 
 ---
 
+## 部署流程详解
+
+### 在面板创建 VPS（手动 2 分钟）
+
+VirtFusion 面板 → 新建服务器，按下表填：
+
+| 字段 | 推荐值 | 说明 |
+|---|---|---|
+| 名称 | 任意（如 `vps-la-01`）| 自己看的标识 |
+| 主机名 | 留空 | 不重要 |
+| 时区 | Asia/Shanghai (UTC+8) | 与本地一致便于看日志 |
+| 操作系统 | **Ubuntu 24.04 LTS Minimal** | 必选，脚本只支持这个 |
+| 交换空间 | 1 GB | sing-box 内存压力小，1G 够用 |
+| SSH 密钥 | **全部勾选**（含你刚加的 mac-local）| 脚本依赖密钥登录 |
+
+创建完成后**记下分配到的 IP 地址**，下一步用。
+
+### 跑一键脚本（自动 3-5 分钟）
+
+```bash
+cd /Volumes/Seagate/VPS安装   # 或你 clone 的位置
+./setup-vps.sh <新分配的IP>
+```
+
+脚本会按顺序执行 6 步，每步会打印进度：
+
+| 步骤 | 做什么 | 耗时 |
+|---|---|---|
+| `[1/6]` | 加临时路由（绕开 Shadowrocket fake-ip）| 即时 |
+| `[2/6]` | 上传 `init.sh` 并远程执行（系统加固）| ~60s |
+| `[3/6]` | 远程装 sing-box，生成全套新密钥，写 config，启动 | ~90s |
+| `[4/6]` | 拉回 `singbox-config.json` 做本地备份 | 即时 |
+| `[5/6]` | 本地用 python+qrcode 生成两张二维码 PNG | 即时 |
+| `[6/6]` | 写 `凭证-当前.txt`，打开二维码预览 | 即时 |
+
+脚本退出时会**自动清理第 1 步加的临时路由**（`trap EXIT`），不会留任何会变成"死路由"的隐患（详见[坑 2](#坑-2换-wifi-后全网瘫痪死路由)）。
+
+### 脚本输出的产物
+
+跑完后本地目录会多出三个文件（在 .gitignore 里，不会进仓库）：
+
+```
+QR-VLESS-Reality.png      ← 主线路二维码
+QR-Hysteria2.png          ← 备用线路二维码
+凭证-当前.txt              ← 完整凭证 + 运维命令速查
+singbox-config.json        ← 服务端配置备份（自动从 VPS 拉回）
+```
+
+二维码会自动用「预览」打开，等你拿手机扫。
+
+## 部署完成后验证
+
+跑完 `setup-vps.sh` 不等于"代理真的能用"。按以下顺序验证：
+
+### 1. 服务端验证（脚本内已自检，但可手工复查）
+
+```bash
+ssh root@<VPS_IP> 'systemctl is-active sing-box && ss -tlnp | grep :443 && ss -ulnp | grep :443'
+```
+
+期望输出：
+```
+active
+LISTEN 0 ... :::443  ← TCP（VLESS+Reality）
+UNCONN 0 ... :::443  ← UDP（Hysteria2）
+```
+
+只要 `active` + 两个 443 监听都在，服务端就 OK。
+
+### 2. 客户端导入
+
+- **iPhone**：Shadowrocket → 扫二维码（Mac 屏幕上的两张 PNG）→ 节点列表会出现 `VPS-Reality` 和 `VPS-Hy2`
+- **Mac**：iCloud 同步开启 → iPhone 扫完几秒后 Mac Shadowrocket 自动出现同一组节点（**不要重复扫**）
+
+### 3. 实际通断测试
+
+启用 `VPS-Reality` 节点 → 用真实业务流量验证：
+
+```bash
+# 浏览器：访问 https://www.google.com、https://github.com → 通即 OK
+# 终端：通过代理 curl
+curl -x http://127.0.0.1:1086 -I https://www.google.com   # Shadowrocket 默认 HTTP 代理端口
+```
+
+切到 `VPS-Hy2` 重测一遍，两个都通才算完整通过。
+
+### 4. 速度基线
+
+```
+fast.com 或 speedtest.net：
+- VPS 60Mbps 上限 → 期望测出 50+ Mbps
+- 测出 < 30 Mbps → 不是协议问题，是线路抖动 / 晚高峰，看几次趋势再判断
+```
+
+### 5. 清理敏感文件
+
+确认两个节点都好用之后：
+
+```bash
+# 凭证已存进 1Password / Bitwarden 后：
+cd /Volumes/Seagate/VPS安装
+srm -v 凭证-当前.txt          # 安全删除（覆盖写后再 unlink）
+# QR PNG 不删可以，反正在加密盘里且 .gitignored，但导入完手机也用不到了
+rm -f QR-*.png
+```
+
+## 客户端配置（iPhone / Mac）
+
+### iPhone Shadowrocket
+
+1. **首次扫码**：Mac 屏幕显示二维码 → iPhone Shadowrocket 主页 → 右上角 `+` → 扫描二维码
+2. **两个节点都扫一次**：`VPS-Reality`（主用）+ `VPS-Hy2`（备用）
+3. **iCloud 同步**：设置 → iCloud → 启用，让 Mac 端自动同步同一份配置
+
+### Mac Shadowrocket
+
+- **不要重新扫码** —— iCloud 同步会从 iPhone 拉过来
+- 第一次启用代理时会请求 **网络扩展权限**（系统设置 → 网络扩展），同意一次即可
+- 模式选 **配置（TUN）** —— 全局接管 default route，应用层 DNS 走 fake-ip
+
+### 节点选择策略
+
+| 场景 | 用哪个 | 原因 |
+|---|---|---|
+| 日常浏览 / Claude Code | `VPS-Reality` | 抗审查最强，长连接稳定 |
+| 看 YouTube 4K / 大文件下载 | `VPS-Hy2` | 基于 QUIC，多流并发更快 |
+| 网络丢包严重（如咖啡馆 WiFi）| `VPS-Hy2` | UDP 上 BBR 行为更宽松，丢包恢复快 |
+| 怀疑 UDP 被运营商 QoS | `VPS-Reality` | 走 TCP 不易被识别 |
+
 ## 客户端踩坑（Shadowrocket on Mac）— 重点
 
 VPS 部署本身很稳，但 Mac 端 Shadowrocket（TUN 模式 + fake-ip）有几个非常隐蔽的坑，独立于 VPS。**装完不读这一节，下次必踩。**
