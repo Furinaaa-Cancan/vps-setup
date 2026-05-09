@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# VPS 初始化脚本 - 自用科学上网（Ubuntu 22.04/24.04）
+# VPS 初始化脚本 - 自用科学上网（Ubuntu 24.04 LTS）
 # 用法: ssh root@<IP>，然后 bash init.sh
-# 或者: curl -fsSL <你的gist> | bash
+# 上层入口: setup-vps.sh 会自动 scp + 远程执行此脚本
 
 set -euo pipefail
 
@@ -19,6 +19,11 @@ INSTALL_3XUI="${INSTALL_3XUI:-0}"   # 默认 0（用 sing-box CLI 方案，不�
 [[ $EUID -eq 0 ]] || { echo "必须 root 运行"; exit 1; }
 . /etc/os-release
 [[ "$ID" == "ubuntu" ]] || { echo "本脚本仅支持 Ubuntu"; exit 1; }
+[[ "$VERSION_ID" == "24.04" ]] || {
+  echo "⚠️  当前系统 $PRETTY_NAME；脚本仅在 Ubuntu 24.04 上测试通过。"
+  echo "   如要在其他版本继续，请手动注释掉此检查（注意可能要调整 apt 包名）。"
+  exit 1
+}
 
 echo "==> 系统: $PRETTY_NAME"
 echo "==> 开始初始化..."
