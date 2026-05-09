@@ -474,6 +474,78 @@ scp root@<VPS_IP>:/etc/sing-box/config.json ~/vps-backup/singbox-$(date +%F).jso
 
 ---
 
+## 备份与密钥轮换
+
+### 配置备份（建议每月）
+
+`setup-vps.sh` 在每次部署后会自动拉回 `singbox-config.json` 到本地。但日常使用过程中如果你手动改过远端配置（比如加了新的 outbound 路由），需要单独备份：
+
+```bash
+# 一次性备份
+mkdir -p ~/vps-backup
+scp root@<VPS_IP>:/etc/sing-box/config.json ~/vps-backup/singbox-$(date +%F).json
+
+# 长期方案：crontab 每月备份一次
+( crontab -l 2>/dev/null ; echo "0 3 1 * * scp -q root@<VPS_IP>:/etc/sing-box/config.json ~/vps-backup/singbox-\$(date +\%F).json" ) | crontab -
+```
+
+### 密钥轮换（建议每年）
+
+长期使用同一组密钥风险变高 —— 万一哪台设备上的 Shadowrocket 配置泄露了，相当于服务端被人白嫖。每年至少轮换一次：
+
+**最简单的方法：直接重装**
+
+```bash
+./setup-vps.sh <同一个IP>
+```
+
+`setup-vps.sh` 会：
+- 重新生成全套密钥（UUID / Reality keypair / short_id / Hy2 密码）
+- 覆盖远端 config.json 并重启 sing-box
+- 生成新的二维码
+
+旧密钥立刻失效。在 iPhone Shadowrocket 删掉旧节点，扫新二维码导入即可（< 1 分钟）。
+
+**手动轮换（不重装系统）**
+
+```bash
+ssh root@<VPS_IP> 'sing-box generate reality-keypair; sing-box generate uuid; openssl rand -hex 4; openssl rand -base64 24 | tr -d =+/'
+# 把输出的新值替换到 /etc/sing-box/config.json 的对应字段，然后：
+ssh root@<VPS_IP> 'sing-box check -c /etc/sing-box/config.json && systemctl restart sing-box'
+```
+
+### 触发立即轮换的事件
+
+只要发生以下任一情况，**立刻** 跑 `./setup-vps.sh <同一个IP>` 强制换密钥：
+
+- 凭证 PNG / TXT 不慎传到了非加密渠道（微信 / 邮件 / 云相册）
+- VPS 出现可疑登录记录（看 `journalctl -u ssh` 或 `lastb`）
+- 怀疑设备（iPhone / Mac / 移动盘）丢失或被入侵
+
+## 安全考量
+
+### 已经做的
+
+- **SSH 仅密钥登录**（`PasswordAuthentication no`）+ root 也禁密码（`PermitRootLogin prohibit-password`）
+- **fail2ban** 自动封禁 5 次失败的 SSH 暴破 IP（封 1 小时）
+- **UFW 默认 deny incoming**，只开 22/80/443 TCP + 443 UDP
+- **unattended-upgrades** 自动安装 Ubuntu 安全更新
+- **Reality 协议本身**：无明文 SNI，握手期间完全伪装成对真实大站的访问，主动探测无效
+
+### 还可以加强（可选）
+
+- **SSH 端口改非 22**：`init.sh` 顶部 `SSH_PORT=22022`，改了之后记得 Shadowrocket 规则也同步改成 `DST-PORT,22022,DIRECT`
+- **禁用 ICMP**：让 VPS 对外不可 ping（防扫描），但会牺牲诊断便利性
+- **加 wg-easy 等额外 VPN 层**：套娃，单人不需要
+- **服务端日志脱敏**：`config.json` 里 `log.level` 设为 `warn`，不记 DNS 查询和连接细节
+
+### 不要做的
+
+- ❌ 装 BBR Plus / 锐速等魔改内核加速 —— 现代 BBR 已足够好，魔改内核反而引入安全洞
+- ❌ 装 Web 面板（3x-ui / X-UI）—— 多一个网络接口就多一个攻击面（详见 `pref_cli_over_panel`）
+- ❌ 把 sing-box 端口暴露在 80 上做"伪装" —— 80 反而更容易被探测，Reality + 443 已经是最优解
+- ❌ 长期保留临时 `sudo route add -host` —— 换 WiFi 必炸（详见[坑 2](#坑-2换-wifi-后全网瘫痪死路由)）
+
 ## 完整说明
 
 详见 [`SOP-下次重装直接照做.md`](./SOP-下次重装直接照做.md)：
