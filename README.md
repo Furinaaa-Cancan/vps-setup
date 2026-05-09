@@ -35,16 +35,48 @@
 
 ## 架构 & 选型
 
+### 流量路径
+
+```
+┌──────────────┐    ┌────────────────┐    ┌──────────────┐    ┌──────────┐
+│  Mac/iPhone  │───▶│  Shadowrocket  │───▶│  VPS:443     │───▶│  互联网  │
+│  浏览器/应用 │    │  (TUN, fake-ip)│    │  sing-box    │    │  目标站  │
+└──────────────┘    └────────────────┘    └──────────────┘    └──────────┘
+                          │  规则                  │
+                          │  ├ DST-PORT,22,DIRECT │ ┌─ TCP 443 → VLESS+Reality+Vision (伪装 microsoft.com)
+                          │  └ 其它流量 → 代理     │ └─ UDP 443 → Hysteria2 (自签 + 伪装 bing.com)
+                          ▼                        ▼
+                       en0 直出                  GFW 看到的全是
+                       （SSH/直连）              「访问 microsoft.com 的正常 TLS」
+```
+
+### 选型矩阵
+
 | 层 | 选型 | 理由 |
 |---|---|---|
 | 供应商 | 极络云（VirtFusion 面板）| 现用；速度不满意时直接换机房，不要折腾协议 |
-| 系统 | Ubuntu 24.04 LTS Minimal | LTS 到 2029，资源占用低 |
-| 代理核心 | **sing-box**（拒绝 3x-ui 面板）| 单二进制 + 单 JSON 配置，无 Web 面板暴露 |
-| 主协议 | **VLESS + Reality + xtls-rprx-vision**（TCP 443，伪装 microsoft.com）| 抗 GFW 主动探测最强 |
-| 备协议 | **Hysteria2**（UDP 443，自签证书伪装 bing.com）| 高丢包链路速度更优 |
-| 客户端 | Shadowrocket（iOS / Mac iCloud 同步）| 原生支持上述两种协议 |
+| 系统 | Ubuntu 24.04 LTS Minimal | LTS 到 2029，资源占用低，apt 生态完整 |
+| 代理核心 | **sing-box**（拒绝 3x-ui 面板）| 单二进制 + 单 JSON 配置，无 Web 面板暴露，攻击面最小 |
+| 主协议 | **VLESS + Reality + xtls-rprx-vision**（TCP 443）| 抗 GFW 主动探测最强；Reality 把握手伪装成访问 microsoft.com |
+| 备协议 | **Hysteria2**（UDP 443，自签证书）| 基于 QUIC，高丢包/弱网链路上速度更优；伪装成 bing.com 上的 H3 |
+| 加密 | TLS 1.3 (Reality) + 自签 ECDSA (Hy2) | 无需买域名 / 申请证书 |
+| 客户端 | Shadowrocket（iOS / Mac iCloud 同步）| 原生支持以上两种协议；订阅一次 iOS+Mac 共用 |
+| 系统加速 | BBR + fq | TCP 拥塞控制升级，回国线路上吞吐 +30% 起 |
+| 安全 | UFW + fail2ban + SSH 密钥登录 | 拒绝密码登录，自动封禁暴破 IP |
 
-**性能上限**：当前 VPS 60 Mbps + 美西 4837/CMI 普通线路。算法已最优 —— 速度不满意请换 BandwagonHost CN2 GIA / 香港 CMI，不要折腾换协议。
+### 设计权衡
+
+**为什么不用 Trojan / V2Ray / WireGuard？**
+- Trojan：依赖真实域名 + Let's Encrypt 证书，多一层维护，且 SNI 暴露真实域名 → 抗封锁不如 Reality
+- V2Ray：sing-box 是它的现代继任者，性能 + 功能都更好
+- WireGuard：UDP 单端口、协议特征明显、容易被 QoS / 封锁，回国不实用
+
+**为什么部署两个协议？**
+- VLESS+Reality 抗审查最强（GFW 主动探测都过不去），但走 TCP，丢包链路不优
+- Hysteria2 走 UDP/QUIC，丢包恢复快，速度上限更高，但 UDP 更易被运营商 QoS
+- 同一 VPS 同一端口（443），TCP/UDP 双开互不冲突，按当时网络状况自由切换
+
+**性能上限**：当前 VPS 60 Mbps + 美西 4837/CMI 普通线路。**算法层已经是最优** —— 速度不满意请换 BandwagonHost CN2 GIA / 香港 CMI，不要折腾换协议（详见[何时换供应商](#何时换供应商不是何时换协议)）。
 
 ---
 
