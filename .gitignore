@@ -10,6 +10,11 @@ config.json
 # 节点二维码（PNG 编码了完整订阅链接）
 QR-*.png
 
+# 分享给他人的客户端配置（含 server/uuid/密码，等同凭证）
+friend.yaml
+friend*.yaml
+*-share.yaml
+
 # 备份文件
 *.db
 *.bak
