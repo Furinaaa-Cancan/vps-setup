@@ -15,6 +15,10 @@ friend.yaml
 friend*.yaml
 *-share.yaml
 
+# 自用 Clash/Mihomo 配置（同样含 server/uuid/密码）
+clash*.yaml
+*-自用.yaml
+
 # 备份文件
 *.db
 *.bak
