@@ -93,14 +93,19 @@
 | `README.md` | 你正在读的这份 | 用户入口流程或踩坑变更时 |
 | `.gitignore` | 排除敏感文件 | 新增敏感文件类型时 |
 
-### 不进仓库的敏感文件（每次部署后生成在本地）
+### 不进仓库的本地文件（敏感 / 生成物，已被 .gitignore 排除）
 
-| 文件 | 包含 | 导入后处理 |
+| 文件 | 包含 | 处理 / 注意 |
 |---|---|---|
-| `凭证-当前.txt` | UUID / Reality 私钥 / 公钥 / short_id / Hy2 密码 / SSH 命令 | 存入密码管理器后 `srm` 删除 |
-| `singbox-config.json` | 服务端完整配置（含上述所有密钥） | 自动备份；定期归档 |
-| `QR-VLESS-Reality.png` | VLESS 订阅链接二维码 | 扫完即删 / 不要分享 |
-| `QR-Hysteria2.png` | Hy2 订阅链接二维码 | 同上 |
+| `凭证-当前.txt` | 当前部署的全套密钥 + SSH/运维命令速查 | 存入密码管理器后安全删除 |
+| `singbox-config.json` | 服务端完整配置（含所有密钥），脚本自动拉回备份 | 定期归档 |
+| `QR-VLESS-Reality.png` | VLESS-Reality 订阅二维码（主线路） | 扫完即删 / 绝不分享 |
+| `QR-Hysteria2-Brutal.png` | Hysteria2 + Brutal 订阅二维码（提速线路） | 同上 |
+| `friend.yaml` | 分享给朋友的 Clash/Mihomo 配置（含密钥） | 不传公开渠道 |
+| `clash-自用.yaml` | 自用 Mihomo 配置（Reality + Hy2-Brutal 两节点） | 同 friend.yaml |
+| `archive/` | 已弃用的早期 LaTeX 手册（本地存档） | 可随时删，仅留存 |
+
+> **结构思路**：进仓库的只有上面那 5 个「源文件」（脚本 + 文档）；其余全是**本地生成的敏感产物**（密钥 / 二维码 / 客户端配置 / 服务端备份），由 `.gitignore` 统一挡在仓库外。换台 Mac `clone` 仓库后，跑一次 `./setup-vps.sh <IP>` 就会重新生成这些本地文件。
 
 ### 安全约束（铁律）
 
