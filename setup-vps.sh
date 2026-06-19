@@ -149,7 +149,10 @@ SID=$(   echo "$JSON" | jq -r .sid)
 HY2=$(   echo "$JSON" | jq -r .hy2)
 
 VLESS_URL="vless://${UUID}@${IP_PUB}:443?security=reality&sni=www.microsoft.com&fp=chrome&pbk=${PBK}&sid=${SID}&type=tcp&flow=xtls-rprx-vision&encryption=none#VPS-Reality"
-HY2_URL="hysteria2://${HY2}@${IP_PUB}:443/?sni=bing.com&insecure=1#VPS-Hy2"
+# Hy2 默认带 Brutal 带宽参数（无视丢包硬冲，治电信线路）。
+# 注意: upmbps/downmbps 是 Hy1 写法，Shadowrocket 对 Hy2 不一定读 →
+#       导入后确认节点「下载/上传带宽」= 30/10，空了手填才真生效（发飘就调低下载到 15~20）。
+HY2_URL="hysteria2://${HY2}@${IP_PUB}:443/?sni=bing.com&insecure=1&upmbps=10&downmbps=30#VPS-Hy2-Brutal"
 
 # ============ 5. 备份配置 + 生成二维码 + 凭证文件 ============
 echo ""
@@ -160,7 +163,7 @@ echo "==> [5/6] 本地生成二维码 PNG"
 python3 - <<PY
 import qrcode
 for name, url in [("QR-VLESS-Reality.png", "$VLESS_URL"),
-                  ("QR-Hysteria2.png",     "$HY2_URL")]:
+                  ("QR-Hysteria2-Brutal.png", "$HY2_URL")]:
     qrcode.make(url).save("$DIR/" + name)
     print("    ✓", name)
 PY
@@ -179,7 +182,7 @@ cat > "$DIR/凭证-当前.txt" <<DOC
 ▼ VLESS + Reality + Vision  （TCP 443，主线路，抗封锁最强）
 $VLESS_URL
 
-▼ Hysteria2  （UDP 443，备用，高丢包链路上更快）
+▼ Hysteria2 + Brutal  （UDP 443，丢包线路提速；导入后确认节点 下载/上传带宽=30/10，空了手填才生效）
 $HY2_URL
 
 ================================================================
@@ -216,7 +219,7 @@ echo "================================================"
 echo ""
 echo "📱 二维码已生成（即将打开）："
 echo "   $DIR/QR-VLESS-Reality.png"
-echo "   $DIR/QR-Hysteria2.png"
+echo "   $DIR/QR-Hysteria2-Brutal.png"
 echo ""
 echo "📄 凭证文件: $DIR/凭证-当前.txt"
 echo ""
@@ -226,4 +229,4 @@ echo "   2. 测试访问 google.com（VPS-Reality）+ fast.com 测速"
 echo "   3. 确认无误后保存凭证到密码管理器并删除 凭证-当前.txt"
 echo ""
 
-open "$DIR/QR-VLESS-Reality.png" "$DIR/QR-Hysteria2.png" 2>/dev/null || true
+open "$DIR/QR-VLESS-Reality.png" "$DIR/QR-Hysteria2-Brutal.png" 2>/dev/null || true
