@@ -1,32 +1,32 @@
 # vps-setup
 
-在 Mac 上运行一条命令，通过 SSH 把一台新装的 Ubuntu 24.04 VPS 配成 sing-box 节点。iPhone 用 Shadowrocket 扫码导入，也可以通过 iCloud 同步到 Mac。
+从 Mac 通过 SSH，把一台专用 Ubuntu 24.04 服务器配置成两个 Shadowrocket 节点。Reality 使用 TCP 443，Hysteria2 使用 UDP 443，两条线路共用服务器的网络出口。
 
-## 快速开始
+**美国的 Ubuntu 可以用吗？** 可以，前提是服务器所有者同意部署、脚本能以 root 密钥登录、两种 443 端口都可从客户端到达，且服务器可以访问目标网站。机房所在国家不改变部署步骤。部署后，从另一张网络分别通过两个节点查询出口，才能确认这台机器的实际效果。**首次部署从[完整技术文档](docs/deployment.md)开始。**
 
-1. 在服务商面板创建 Ubuntu 24.04 实例，加入自己的 SSH 公钥，确认可以用密钥以 root 身份登录。
-2. 在 Mac 安装 jq、Python 3 和 qrcode。第一次使用请先看[部署指南](docs/deployment.md)。
-3. 在终端运行以下命令，把示例地址改成新 VPS 的公网 IPv4。
+| 手上的机器 | 如何处理 |
+| --- | --- |
+| 空白 Ubuntu 24.04 VPS，公网 IPv4 直达或云商一对一映射 | 核对云防火墙、端口和 SSH 后，可按标准流程部署。 |
+| 家中或办公室的 Ubuntu | 需要可入站的公网地址，以及 TCP/UDP 443 到主机的转发。只有 CGNAT、没有上游入站映射时，当前脚本无法建立公网入口。 |
+| 已跑网站、容器或其他网络服务 | 先做共存设计或选独立实例。脚本会重置 UFW、写入 sing-box 配置并占用两种 443。 |
+| 只有普通用户登录、Tailscale 管理地址或 IPv6 | 默认入口假设按传入地址进行 root SSH，并尝试经 Mac 的 en0 添加直达路由。这些环境需要单独核对管理路径与客户端入口。 |
+
+## 从部署到验收
+
+1. 在 Mac 克隆仓库。按[部署前检查](docs/deployment.md#preflight)核实目标、依赖和恢复入口。
+2. 在仓库根目录运行下列命令，将文档保留地址换成自己的服务器地址。脚本会更新系统软件、配置 SSH 和防火墙、安装 sing-box，并生成新的凭证。
 
 ```bash
-git clone https://github.com/Furinaaa-Cancan/vps-setup.git
-cd vps-setup
 ./setup-vps.sh 203.0.113.10
 ```
 
-**适用于空白 VPS。** 脚本会重置 UFW、更新系统软件并写入 sing-box 配置。对同一实例重跑会生成新的节点凭证，原有客户端需要重新导入。
+3. 用 Shadowrocket 扫描生成的两张二维码。核对二维码里的服务器地址是云商或路由器的公网入站地址。从外部网络依次单选每个节点，确认连接记录命中该节点，出口查询结果等于预期的服务器出口。[逐项验收](docs/deployment.md#acceptance)
 
-## 部署后会得到什么
+**验证范围**：官方 sing-box 1.14.7 已在 macOS 回环环境下通过这份服务端模板的配置校验和两种协议的认证请求。指定 VPS 的 Ubuntu 初始化、云网络、Shadowrocket 导入和公网出口需要在该实例上验证。Hy2 链接默认带 `insecure=1`，有严格服务端身份验证要求时，应先配置可信证书或客户端支持的证书固定。[测试条件与限制](docs/deployment.md#evidence)
 
-| Shadowrocket 节点 | VPS 入口 | 如何验证 |
-| --- | --- | --- |
-| `VPS-Reality` | TCP 443 · VLESS + Reality + Vision | 选择该节点，通过代理打开网页 |
-| `VPS-Hy2-Brutal` | UDP 443 · Hysteria2 | 切换节点，再访问同一网页 |
+## 仓库入口
 
-[setup-vps.sh](setup-vps.sh) 在 Mac 上编排部署，通过 SSH 调用 [init.sh](init.sh) 初始化系统。随后它安装 sing-box、生成节点凭证、校验配置并重启服务，最后把二维码和配置备份写到本地。两条线路共用一台 VPS 和同一个出口。
-
-## 使用文档
-
-- [部署与首次验收](docs/deployment.md) · 本地准备、脚本执行顺序、产物、客户端实测。
-- [日常运维](docs/operations.md) · 查看服务与日志、检查端口、备份、升级和轮换凭证。
-- [连接与流量排查](docs/troubleshooting.md) · SSH 路由、单协议故障、线路对照记录和计费代理分流。
+- [部署技术文档](docs/deployment.md) · 适用条件、端口、预检、执行、验收及失败恢复。
+- [日常运维](docs/operations.md) · 服务日志、备份、升级、凭证轮换。
+- [连接与流量排查](docs/troubleshooting.md) · 路由、单节点故障、历史线路对照。
+- [Mac 编排脚本](setup-vps.sh) · [Ubuntu 初始化脚本](init.sh)
