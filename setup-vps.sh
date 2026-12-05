@@ -12,7 +12,6 @@ set -euo pipefail
 # ============ 参数 ============
 IP="${1:?用法: $0 <VPS_IP>}"
 DIR="$(cd "$(dirname "$0")" && pwd)"
-TS="$(date +%Y%m%d-%H%M%S)"
 
 echo "================================================"
 echo "  VPS 一键部署 → $IP"
@@ -21,7 +20,7 @@ echo "================================================"
 
 # ============ 0. 预检 ============
 command -v jq >/dev/null || { echo "❌ 缺 jq: brew install jq"; exit 1; }
-python3 -c "import qrcode" 2>/dev/null || { echo "❌ 缺 qrcode: pip3 install qrcode[pil]"; exit 1; }
+python3 -c "import qrcode; from PIL import Image" 2>/dev/null || { echo "❌ 缺少 qrcode 或 Pillow，请在当前 Python 环境运行 python3 -m pip install 'qrcode[pil]'"; exit 1; }
 [[ -f "$DIR/init.sh" ]] || { echo "❌ 找不到 $DIR/init.sh"; exit 1; }
 
 # ============ 1. 临时路由（绕开 Shadowrocket）============
@@ -52,8 +51,7 @@ trap cleanup_route EXIT
 echo ""
 echo "==> [2/6] 上传并执行 init.sh（系统加固 / BBR / UFW / fail2ban）"
 scp -q -o StrictHostKeyChecking=accept-new "$DIR/init.sh" "root@$IP:/root/init.sh"
-ssh -o StrictHostKeyChecking=accept-new "root@$IP" 'INSTALL_3XUI=0 bash /root/init.sh' 2>&1 \
-  | grep -E '==>|完成|BBR|时区|防火墙' || true
+ssh -o StrictHostKeyChecking=accept-new "root@$IP" 'INSTALL_3XUI=0 bash /root/init.sh'
 
 # ============ 3. 远程安装 sing-box + 生成密钥 + 写配置 + 启动 ============
 echo ""
